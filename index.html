@@ -216,6 +216,33 @@ textarea{width:100%;min-height:70px;font:inherit;color:var(--ink);background:var
 .plist li.muted{color:var(--muted);font-weight:600}
 .plist button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--alert);font-weight:900;cursor:pointer;flex:none}
 .card .addrow input{padding:10px 12px}
+
+/* Wykres dzienny */
+.chart{display:flex;gap:6px;margin-top:8px}
+.yax{position:relative;width:34px;height:180px;flex:none;font-size:.7rem;color:var(--muted);font-weight:700}
+.yax span{position:absolute;right:0;transform:translateY(50%)}
+.cwrap{flex:1;min-width:0;overflow-x:auto;padding-top:4px}
+.cinner{min-width:100%}
+.plot{position:relative;height:180px}
+.grid{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
+.bars,.xl,.mkrow{display:flex;gap:3px}
+.bars{position:absolute;inset:0;align-items:stretch}
+.bar{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;border:0;padding:0;background:none;cursor:pointer;border-radius:5px 5px 0 0}
+.bar .stk{display:flex;flex-direction:column-reverse;border-radius:5px 5px 0 0;overflow:hidden}
+.bar .stk i{display:block;width:100%}
+.bar .stk .b{background:var(--breast)} .bar .stk .f{background:var(--formula)}
+.bar[aria-pressed="true"]{background:var(--bg);box-shadow:0 0 0 2px var(--ink) inset}
+.mkrow{height:8px;margin-top:4px}
+.mkrow span,.xl span{flex:1;min-width:0}
+.mkrow span{display:flex;justify-content:center;gap:2px}
+.mkrow i{width:5px;height:5px;border-radius:50%;display:block}
+.xl{margin-top:3px;height:15px}
+.xl span{font-size:.66rem;color:var(--muted);font-weight:700;white-space:nowrap;overflow:visible}
+.cdetail{font-weight:800;min-height:2.9em}
+.cdetail small{display:block;color:var(--muted);font-weight:700;font-size:.85rem}
+.clegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font-size:.82rem;font-weight:700;color:var(--muted)}
+.clegend span{display:inline-flex;align-items:center;gap:5px}
+.clegend .dot.sm{width:7px;height:7px}
 </style>
 </head>
 <body>
@@ -318,7 +345,22 @@ textarea{width:100%;min-height:70px;font:inherit;color:var(--ink);background:var
 
   <!-- ANALIZA -->
   <section class="view" id="v-stats" hidden>
-    <h1>Co wpływa na objawy</h1>
+    <h1>Analiza</h1>
+    <h2 style="margin-top:4px">Ilości dzienne</h2>
+    <div class="seg" id="chartSeg" style="margin-bottom:10px"></div>
+    <div class="card">
+      <div class="cdetail num" id="chartDetail"></div>
+      <div class="chart" id="chart"></div>
+      <div class="clegend">
+        <span><i class="dot" style="background:var(--breast)"></i>odciągane</span>
+        <span><i class="dot" style="background:var(--formula)"></i>modyfikowane</span>
+        <span><i class="dot sm" style="background:var(--nurse)"></i>pierś</span>
+        <span><i class="dot sm" style="background:var(--alert)"></i>objawy</span>
+      </div>
+      <p class="note num" id="chartAvg"></p>
+    </div>
+
+    <h2>Co wpływa na objawy</h2>
     <div class="seg" id="dimSeg" style="margin-bottom:8px">
       <button data-d="mix" aria-pressed="true">Proporcje</button>
       <button data-d="size" aria-pressed="false">Porcja</button>
@@ -401,7 +443,7 @@ textarea{width:100%;min-height:70px;font:inherit;color:var(--ink);background:var
 </div>
 
 <dialog id="dlg"><form method="dialog" class="dlg">
-  <h3>Objawy po karmieniu</h3>
+  <h3 id="dlgTitle">Objawy po karmieniu</h3>
   <div class="sub num" id="dlgSub"></div>
   <div class="sym" id="symBtns"></div>
   <div class="addrow" id="addRow" hidden><input id="addIn" maxlength="40" placeholder="Nazwa nowego objawu" aria-label="Nazwa nowego objawu"><button type="button" class="ghost" id="addOk">Dodaj</button></div>
@@ -429,9 +471,8 @@ textarea{width:100%;min-height:70px;font:inherit;color:var(--ink);background:var
    KONFIGURACJA – wklej dane ze swojego projektu Supabase
    (Project Settings → API Keys / Data API)
    ========================================================= */
-const SUPABASE_URL = 'https://zdhlszetmsnmxylvjxml.supabase.co';   // np. https://abcdefgh.supabase.co
+const SUPABASE_URL = 'https://zdhlszetmsnmxylvjxml.supabase.co';   // np. 
 const SUPABASE_KEY = 'sb_publishable_sLuTWJ3nLGdDKNEgR2keaQ_nehcOSi5';         // klucz publishable (sb_publishable_…) albo anon
-
 /* ---------- stałe i stan ---------- */
 const CALM = 'Bez objawów', STEP = 10, NSTEP = 5, NMAX = 90;
 const DEFAULT_PROFILE = {
@@ -822,8 +863,17 @@ $('#saveBtn').addEventListener('click', () => {
   putFeeding(f);
   cur.formula = 0; cur.breast = 0; renderFeed();
   $('#when').value = toLocalInput(Date.now());
-  toast(`Zapisano ${f.formula + f.breast} ml o ${hm(f.ts)}`, () => openDlg(f.id));
+  if (askPrevious(f)) toast(`Zapisano ${f.formula + f.breast} ml o ${hm(f.ts)}`);
+  else toast(`Zapisano ${f.formula + f.breast} ml o ${hm(f.ts)}`, () => openDlg(f.id));
 });
+
+/* ---------- pytanie o objawy poprzedniego karmienia ---------- */
+function askPrevious(f) {
+  const prev = feedings.find(x => x.id !== f.id && x.ts <= f.ts);        // lista jest od najnowszych
+  if (!prev || hasAssessment(prev) || f.ts - prev.ts > 24 * 3600e3) return false;
+  openDlg(prev.id, { prompt: true });
+  return true;
+}
 
 /* ---------- karmienie piersią ---------- */
 function renderNurse() {
@@ -841,7 +891,8 @@ $('#nSave').addEventListener('click', () => {
   putFeeding(f);
   nurse.min = 0; nurse.side = ''; renderNurse();
   $('#nWhen').value = toLocalInput(Date.now());
-  toast(`Zapisano karmienie piersią o ${hm(f.ts)}`, () => openDlg(f.id));
+  if (askPrevious(f)) toast(`Zapisano karmienie piersią o ${hm(f.ts)}`);
+  else toast(`Zapisano karmienie piersią o ${hm(f.ts)}`, () => openDlg(f.id));
 });
 
 /* ---------- od ostatniego karmienia ---------- */
@@ -949,6 +1000,7 @@ function mixBar(g) {
     <i style="width:${N / cnt * 100}%;background:var(--nurse)"></i></span>`;
 }
 function renderStats() {
+  renderChart();
   const from = statRange ? Date.now() - statRange * 864e5 : 0;
   const rated = feedings.filter(f => f.ts >= from && hasAssessment(f));
   if (!rated.length) {
@@ -984,6 +1036,85 @@ function bindSeg(sel, key, fn) {
 }
 bindSeg('#dimSeg', 'd', v => { statDim = v; });
 bindSeg('#rangeSeg', 'r', v => { statRange = Number(v); });
+
+/* ---------- wykres dzienny ---------- */
+let chartRange = null, chartSel = null;
+const dayKey = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const daysWord = n => n === 1 ? 'dzień' : 'dni';
+const fmtDay = (ts, long) => new Date(ts).toLocaleDateString('pl-PL', long ? { weekday: 'short', day: 'numeric', month: 'long' } : { day: '2-digit', month: '2-digit' });
+let chartDays = [];
+function chartDetail() {
+  const d = chartDays.find(x => x.ts === chartSel) || chartDays[chartDays.length - 1];
+  if (!d) { $('#chartDetail').innerHTML = ''; return; }
+  const extra = [d.nurse ? `pierś ${d.nurse}×` : '', d.sym ? `${d.sym} z objawami` : ''].filter(Boolean).join(', ');
+  $('#chartDetail').innerHTML = `${fmtDay(d.ts, true)}${d.ts === startOfDay(0) ? ' (dziś)' : ''}: suma ${d.b + d.f} ml
+    <small>${d.b} ml odciągane / ${d.f} ml modyfikowane${extra ? ' · ' + extra : ''}</small>`;
+  document.querySelectorAll('#chart .bar').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.d) === d.ts));
+}
+function renderChart() {
+  const el = $('#chart');
+  if (!feedings.length) {
+    el.innerHTML = '<div class="empty" style="flex:1">Brak karmień – wykres pojawi się po pierwszym wpisie.</div>';
+    $('#chartSeg').innerHTML = ''; $('#chartDetail').innerHTML = ''; $('#chartAvg').textContent = ''; return;
+  }
+  const today = startOfDay(0);
+  const first = dayKey(feedings[feedings.length - 1].ts);                 // lista jest od najnowszych
+  const span = Math.max(1, Math.round((today - first) / 864e5) + 1);
+  const opts = [7, 14, 30].filter(n => span > n);
+  if (chartRange === null || (chartRange !== 'max' && !opts.includes(chartRange))) chartRange = opts.includes(30) ? 30 : 'max';
+  $('#chartSeg').innerHTML = opts.map(n => `<button data-r="${n}" aria-pressed="${chartRange === n}">${n} dni</button>`).join('') +
+    `<button data-r="max" aria-pressed="${chartRange === 'max'}">${opts.length ? 'Max' : 'Wszystko'} (${span} ${daysWord(span)})</button>`;
+
+  const n = chartRange === 'max' ? span : chartRange;
+  const map = new Map();
+  chartDays = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(today); d.setDate(d.getDate() - i);
+    const day = { ts: d.getTime(), b: 0, f: 0, nurse: 0, sym: 0 };
+    chartDays.push(day); map.set(day.ts, day);
+  }
+  feedings.forEach(f => {
+    const day = map.get(dayKey(f.ts)); if (!day) return;
+    day.b += f.breast || 0; day.f += f.formula || 0;
+    if (isNurse(f)) day.nurse++;
+    if (isSymptomatic(f)) day.sym++;
+  });
+  const maxT = Math.max(0, ...chartDays.map(d => d.b + d.f));
+  const step = [50, 100, 200, 250, 500, 1000, 2000].find(s => maxT / s <= 4) || 5000;
+  const top = Math.max(step, Math.ceil(maxT / step) * step);
+  const H = 180;
+  const every = n <= 7 ? 1 : n <= 14 ? 2 : n <= 30 ? 5 : 7;
+  const inner = n > 30 ? `width:${n * 12}px` : '';
+  let grid = '', yax = '';
+  for (let v = 0; v <= top; v += step) {
+    grid += `<div class="grid" style="bottom:${v / top * H}px"></div>`;
+    yax += `<span style="bottom:${v / top * H}px">${v}</span>`;
+  }
+  el.innerHTML = `<div class="yax">${yax}</div>
+    <div class="cwrap"><div class="cinner" style="${inner}">
+      <div class="plot">${grid}<div class="bars">${chartDays.map(d => `<button class="bar" data-d="${d.ts}" aria-label="${fmtDay(d.ts, true)}: ${d.b + d.f} ml">
+        <span class="stk"><i class="b" style="height:${d.b / top * H}px"></i><i class="f" style="height:${d.f / top * H}px"></i></span></button>`).join('')}</div></div>
+      <div class="mkrow">${chartDays.map(d => `<span>${d.nurse ? '<i style="background:var(--nurse)"></i>' : ''}${d.sym ? '<i style="background:var(--alert)"></i>' : ''}</span>`).join('')}</div>
+      <div class="xl">${chartDays.map((d, i) => `<span>${(n - 1 - i) % every === 0 ? fmtDay(d.ts) : ''}</span>`).join('')}</div>
+    </div></div>`;
+  const wrap = el.querySelector('.cwrap'); wrap.scrollLeft = wrap.scrollWidth;
+
+  const full = chartDays.filter(d => d.ts !== today && d.b + d.f > 0);
+  const base = full.length ? full : chartDays.filter(d => d.b + d.f > 0);
+  if (base.length) {
+    const B = base.reduce((a, d) => a + d.b, 0), F = base.reduce((a, d) => a + d.f, 0);
+    $('#chartAvg').textContent = `Średnio dziennie${full.length ? ' (bez dzisiaj)' : ''}: ${Math.round((B + F) / base.length)} ml, w tym ${Math.round(F / (B + F) * 100)}% modyfikowanego. Dotknij słupka, żeby zobaczyć szczegóły dnia.`;
+  } else $('#chartAvg').textContent = 'W tym okresie nie ma karmień butelką.';
+  chartDetail();
+}
+$('#chartSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  chartRange = b.dataset.r === 'max' ? 'max' : Number(b.dataset.r); chartSel = null; renderChart();
+});
+$('#chart').addEventListener('click', e => {
+  const b = e.target.closest('.bar'); if (!b) return;
+  chartSel = Number(b.dataset.d); chartDetail();
+});
 
 /* ---------- okno objawów ---------- */
 let editId = null, editSym = new Set(), editSev = 0, delArmed = false;
@@ -1021,9 +1152,13 @@ $('#addOk').addEventListener('click', addFromDialog);
 $('#addIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFromDialog(); } });
 document.querySelectorAll('#sevSeg button').forEach(b => b.addEventListener('click', () => { editSev = Number(b.dataset.s); paintDlg(); }));
 function resetDel() { delArmed = false; $('#delBtn').textContent = 'Usuń'; $('#delBtn').classList.remove('confirm'); }
-function openDlg(id) {
+function openDlg(id, opts = {}) {
   const f = feedings.find(x => x.id === id); if (!f) return;
-  editId = id; editSym = new Set(f.symptoms || []); editSev = f.severity || 0;
+  editId = id; editSev = f.severity || 0;
+  editSym = new Set(hasAssessment(f) ? f.symptoms : [CALM]);   // domyślnie „Bez objawów”
+  $('#dlgTitle').textContent = opts.prompt ? 'Objawy po poprzednim karmieniu' : 'Objawy po karmieniu';
+  $('#cancelBtn').textContent = opts.prompt ? 'Pomiń' : 'Anuluj';
+  $('#delBtn').style.display = opts.prompt ? 'none' : '';
   $('#dlgSub').textContent = isNurse(f)
     ? `${hm(f.ts)} – karmienie piersią${f.minutes ? ', ' + f.minutes + ' min' : ''}${f.side ? ', ' + f.side : ''}`
     : `${hm(f.ts)} – ${f.breast} ml odciągane / ${f.formula} ml modyfikowane / suma ${f.formula + f.breast} ml` + ((f.drops || []).length ? `. Krople: ${f.drops.join(', ')}` : '');
@@ -1033,8 +1168,9 @@ function openDlg(id) {
 $('#cancelBtn').addEventListener('click', () => $('#dlg').close());
 $('#symSave').addEventListener('click', () => {
   const f = feedings.find(x => x.id === editId); if (!f) return;
-  const symp = [...editSym].some(x => x !== CALM);
-  putFeeding({ ...f, symptoms: [...editSym], severity: symp ? (editSev || 1) : 0, note: $('#noteIn').value.trim() });
+  const syms = editSym.size ? [...editSym] : [CALM];             // nic nie zaznaczone = „Bez objawów”
+  const symp = syms.some(x => x !== CALM);
+  putFeeding({ ...f, symptoms: syms, severity: symp ? (editSev || 1) : 0, note: $('#noteIn').value.trim() });
   $('#dlg').close();
 });
 $('#delBtn').addEventListener('click', () => {
